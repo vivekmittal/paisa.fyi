@@ -88,11 +88,7 @@ func computeBudet(db *gorm.DB, forecastPostings, expensesPostings []posting.Post
 				}
 
 				budget := buildBudget(date, account, balance[account], fs, es, date.Before(currentMonth))
-				if budget.Available.IsPositive() {
-					balance[account] = budget.Available
-				} else {
-					balance[account] = decimal.Zero
-				}
+				balance[account] = budget.Available
 
 				accountBudgets = append(accountBudgets, budget)
 			}
