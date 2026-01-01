@@ -11,6 +11,9 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// Keep each six-column insert below SQLite's 999-variable limit on older builds.
+const priceBatchSize = 150
+
 type Price struct {
 	ID            uint                 `gorm:"primaryKey" json:"id"`
 	Date          time.Time            `json:"date"`
@@ -45,14 +48,10 @@ func UpsertAllByTypeAndName(db *gorm.DB, commodityType config.CommodityType, com
 			return err
 		}
 
-		for _, price := range prices {
-			err := tx.Create(price).Error
-			if err != nil {
-				return err
-			}
+		if len(prices) == 0 {
+			return nil
 		}
-
-		return nil
+		return tx.CreateInBatches(prices, priceBatchSize).Error
 	})
 }
 
@@ -62,14 +61,10 @@ func UpsertAllByType(db *gorm.DB, commodityType config.CommodityType, prices []P
 		if err != nil {
 			return err
 		}
-		for _, price := range prices {
-			err := tx.Create(&price).Error
-			if err != nil {
-				return err
-			}
+		if len(prices) == 0 {
+			return nil
 		}
-
-		return nil
+		return tx.CreateInBatches(prices, priceBatchSize).Error
 	})
 
 	if err != nil {
