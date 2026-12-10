@@ -343,5 +343,18 @@
       "netInvestmentAmount": 11000
     }
   ],
-  "xirr": 1.76
+  "xirr": 1.76,
+  "assetDistribution": [
+    {
+      "category": "Equity",
+      "amount": 10025.05,
+      "percentage": 90.97141560798548
+    },
+    {
+      "category": "Checking",
+      "amount": 994.95,
+      "percentage": 9.02858439201452
+    }
+  ],
+  "currencyNetworths": []
 }
