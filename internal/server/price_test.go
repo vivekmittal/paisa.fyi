@@ -122,9 +122,9 @@ func TestSyncWarningsAndCacheInvalidation(t *testing.T) {
 			old := priceRecord("APPLE", config.Stock, "10")
 			require.NoError(t, db.Create(old).Error)
 			responses := map[string]string{
-				"/v8/finance/chart/USDINR=X": `{"chart":{"result":[{"timestamp":[100],"indicators":{"quote":[{"close":[80]}]}}]}}`,
+				"/v8/finance/chart/USDINR=X": `{"chart":{"result":[{"timestamp":[100],"meta":{"currency":"INR"},"indicators":{"quote":[{"close":[80]}]}}]}}`,
 				"/v8/finance/chart/AAPL":     `{"chart":{"result":[{"timestamp":[50,200],"indicators":{"quote":[{"close":[1,2]}]}}]}}`,
-				"/v8/finance/chart/LOCAL":    `{"chart":{"result":[{"timestamp":[100],"indicators":{"quote":[{"close":[10]}]}}]}}`,
+				"/v8/finance/chart/LOCAL":    `{"chart":{"result":[{"timestamp":[100],"meta":{"currency":"INR"},"indicators":{"quote":[{"close":[10]}]}}]}}`,
 				"/api/cii/v2.json":           `{"data":[]}`,
 			}
 			delete(responses, unavailable)

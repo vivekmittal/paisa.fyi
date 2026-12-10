@@ -122,18 +122,23 @@ type Response struct {
 }
 
 func GetHistory(ticker string, commodityName string) ([]*price.Price, error) {
+	prices, _, err := GetHistoryWithCurrency(ticker, commodityName)
+	return prices, err
+}
+
+func GetHistoryWithCurrency(ticker string, commodityName string) ([]*price.Price, string, error) {
 	log.Info("Fetching stock price history from Yahoo")
 	response, err := getTicker(ticker)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	if len(response.Chart.Result) == 0 {
-		return nil, fmt.Errorf("Yahoo Finance %s: no price history", ticker)
+		return nil, "", fmt.Errorf("Yahoo Finance %s: no price history", ticker)
 	}
 	result := response.Chart.Result[0]
 	if len(result.Indicators.Quote) == 0 || len(result.Timestamp) == 0 {
-		return nil, fmt.Errorf("Yahoo Finance %s: no price history", ticker)
+		return nil, "", fmt.Errorf("Yahoo Finance %s: no price history", ticker)
 	}
 
 	var prices []*price.Price
@@ -146,7 +151,7 @@ func GetHistory(ticker string, commodityName string) ([]*price.Price, error) {
 		price := price.Price{Date: date, CommodityType: config.Stock, CommodityID: ticker, CommodityName: commodityName, Value: decimal.NewFromFloat(value)}
 		prices = append(prices, &price)
 	}
-	return prices, nil
+	return prices, result.Meta.Currency, nil
 }
 
 func getTicker(ticker string) (*Response, error) {

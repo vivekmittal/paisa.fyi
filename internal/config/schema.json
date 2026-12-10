@@ -1025,7 +1025,7 @@
               },
               "commodity": {
                 "type": "string",
-                "description": "Commodity in which the fetched price is quoted. Defaults to your default currency when omitted or empty."
+                "description": "Commodity in which the fetched price is quoted. When empty, Yahoo uses its reported quote currency. Other providers use your default currency."
               }
             },
             "required": ["provider", "code"]

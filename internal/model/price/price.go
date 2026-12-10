@@ -1,6 +1,7 @@
 package price
 
 import (
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -51,7 +52,11 @@ func UpsertAllByTypeAndName(db *gorm.DB, commodityType config.CommodityType, com
 		if len(prices) == 0 {
 			return nil
 		}
-		return tx.CreateInBatches(prices, priceBatchSize).Error
+		err = tx.CreateInBatches(prices, 5000).Error
+		if err != nil && strings.Contains(err.Error(), "too many SQL variables") {
+			return tx.CreateInBatches(prices, priceBatchSize).Error
+		}
+		return err
 	})
 }
 
