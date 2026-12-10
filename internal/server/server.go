@@ -117,6 +117,14 @@ func Build(db *gorm.DB, enableCompression bool) *gin.Engine {
 			return
 		}
 
+		if err := config.ReloadForSync(); err != nil {
+			c.JSON(200, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		if config.GetConfig().Readonly {
+			c.JSON(200, gin.H{"success": true})
+			return
+		}
 		c.JSON(200, Sync(db, syncRequest))
 	})
 

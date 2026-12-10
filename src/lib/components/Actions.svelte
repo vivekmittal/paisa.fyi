@@ -3,11 +3,12 @@
   import { isLoggedIn, isMobile, logout } from "$lib/utils";
   import { refresh } from "../../store";
   import { obscure } from "../../persisted_store";
-  import { goto } from "$app/navigation";
+  import { goto, invalidate } from "$app/navigation";
 
   async function syncWithLoader(request: Record<string, any>) {
     try {
       await sync(request);
+      await invalidate("paisa:configuration");
     } finally {
       refresh();
     }

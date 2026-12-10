@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	_ "embed"
@@ -180,6 +182,7 @@ type Config struct {
 	CreditCards []CreditCard `json:"credit_cards" yaml:"credit_cards"`
 }
 
+var configMu sync.RWMutex
 var config Config
 var configPath string
 var location *time.Location
@@ -280,6 +283,8 @@ func SaveConfigObject(config Config) error {
 }
 
 func SaveConfig(content []byte) error {
+	configMu.Lock()
+	defer configMu.Unlock()
 	next, nextLocation, err := parseConfig(content)
 	if err != nil {
 		return err
@@ -295,6 +300,27 @@ func SaveConfig(content []byte) error {
 		return err
 	}
 
+	config, location = next, nextLocation
+	return nil
+}
+
+// ReloadForSync loads the tracked file without rewriting it. The server's
+// database connection and the current request's authentication are already bound.
+func ReloadForSync() error {
+	configMu.Lock()
+	defer configMu.Unlock()
+
+	content, err := os.ReadFile(configPath)
+	if err != nil {
+		return errors.New("Cannot read the Paisa configuration file")
+	}
+	next, nextLocation, err := parseConfig(content)
+	if err != nil {
+		return errors.New("Invalid Paisa configuration. Check paisa.yaml and retry")
+	}
+	if next.DBPath != config.DBPath || !slices.Equal(next.UserAccounts, config.UserAccounts) {
+		return errors.New("Restart Paisa to apply database or login changes before syncing")
+	}
 	config, location = next, nextLocation
 	return nil
 }
@@ -342,6 +368,8 @@ func normalizeConfig(value interface{}) {
 }
 
 func LoadConfig(content []byte, cp string) error {
+	configMu.Lock()
+	defer configMu.Unlock()
 	next, nextLocation, err := parseConfig(content)
 	if err != nil {
 		return err
@@ -400,10 +428,13 @@ func parseConfig(content []byte) (Config, *time.Location, error) {
 }
 
 func GetConfig() Config {
+	configMu.RLock()
+	defer configMu.RUnlock()
 	return config
 }
 
 func GetJournalPath() string {
+	config := GetConfig()
 	if !filepath.IsAbs(config.JournalPath) {
 		return filepath.Join(GetConfigDir(), config.JournalPath)
 	}
@@ -412,6 +443,7 @@ func GetJournalPath() string {
 }
 
 func GetSheetDir() string {
+	config := GetConfig()
 	if config.SheetsDirectory == "" {
 		return filepath.Dir(GetJournalPath())
 	}
@@ -430,6 +462,7 @@ func GetSheetDir() string {
 }
 
 func GetDBPath() string {
+	config := GetConfig()
 	if !filepath.IsAbs(config.DBPath) {
 		return filepath.Join(GetConfigDir(), config.DBPath)
 	}
@@ -438,10 +471,12 @@ func GetDBPath() string {
 }
 
 func GetConfigDir() string {
-	return filepath.Dir(configPath)
+	return filepath.Dir(GetConfigPath())
 }
 
 func GetConfigPath() string {
+	configMu.RLock()
+	defer configMu.RUnlock()
 	return configPath
 }
 
@@ -481,10 +516,12 @@ func EnsureLogFilePath() (string, error) {
 }
 
 func DefaultCurrency() string {
-	return config.DefaultCurrency
+	return GetConfig().DefaultCurrency
 }
 
 func TimeZone() *time.Location {
+	configMu.RLock()
+	defer configMu.RUnlock()
 	if location != nil {
 		return location
 	}
