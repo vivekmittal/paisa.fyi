@@ -39,7 +39,8 @@
       "savings": []
     },
     "user_accounts": [],
-    "credit_cards": []
+    "credit_cards": [],
+    "networth_currencies": []
   },
   "now": "2022-02-07T00:00:00Z",
   "schema": {
@@ -1296,6 +1297,37 @@
         "maximum": 6,
         "minimum": 0,
         "type": "integer"
+      },
+      "networth_currencies": {
+        "default": [],
+        "description": "Additional currencies in which the networth page shows networth, XIRR etc. The rate is taken from the price of the commodity (in the default currency)",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "commodity": {
+              "description": "Commodity whose price is the exchange rate. Example: $",
+              "type": "string"
+            },
+            "name": {
+              "description": "Currency name shown in the UI. Example: USD",
+              "type": "string"
+            },
+            "symbol": {
+              "description": "Symbol shown before amounts. Defaults to the commodity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "commodity"
+          ],
+          "type": "object",
+          "ui:header": "name"
+        },
+        "itemsUniqueProperties": [
+          "name"
+        ],
+        "type": "array"
       }
     },
     "required": [

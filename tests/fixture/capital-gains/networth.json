@@ -16246,5 +16246,28 @@
       "netInvestmentAmount": 0
     }
   ],
-  "xirr": 18698604081.71
+  "xirr": 18698604081.71,
+  "assetDistribution": [
+    {
+      "category": "Cash",
+      "amount": 93440,
+      "percentage": 223.86200287494012
+    },
+    {
+      "category": "Hybrid",
+      "amount": 0,
+      "percentage": 0
+    },
+    {
+      "category": "Equity",
+      "amount": -14600,
+      "percentage": -34.97843794920939
+    },
+    {
+      "category": "Debt",
+      "amount": -37100,
+      "percentage": -88.88356492573071
+    }
+  ],
+  "currencyNetworths": []
 }

@@ -9,6 +9,8 @@
   import NetworthCurrency from "$lib/components/NetworthCurrency.svelte";
   import { selectedCurrency } from "../../../../persisted_store";
 
+  const defaultCurrency = USER_CONFIG.default_currency;
+
   let points: Networth[] = [];
   let currencyNetworths: {
     name: string;
@@ -50,7 +52,7 @@
       emptyMessage="No prices found for commodity {selected.commodity}."
     />
   {:else}
-    <NetworthCurrency name={USER_CONFIG.default_currency} {points} />
+    <NetworthCurrency name={defaultCurrency} {points} />
   {/if}
 {/key}
 

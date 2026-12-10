@@ -140,9 +140,6 @@ func GetHistory(ticker string, commodityName string) ([]*price.Price, error) {
 	for i, timestamp := range result.Timestamp {
 		date := time.Unix(timestamp, 0)
 		value := result.Indicators.Quote[0].Close[i]
-		if value == 0 {
-			continue
-		}
 		price := price.Price{Date: date, CommodityType: config.Stock, CommodityID: ticker, CommodityName: commodityName, Value: decimal.NewFromFloat(value)}
 		prices = append(prices, &price)
 	}

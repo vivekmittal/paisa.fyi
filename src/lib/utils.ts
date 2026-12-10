@@ -592,6 +592,7 @@ export function ajax(
   route: "/api/transaction/balanced"
 ): Promise<{ balancedPostings: BalancedPosting[] }>;
 export function ajax(route: "/api/networth"): Promise<{
+  assetDistribution: AssetDistribution[];
   networthTimeline: Networth[];
   currencyNetworths: {
     name: string;

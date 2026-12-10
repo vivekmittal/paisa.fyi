@@ -64,5 +64,13 @@
       "netInvestmentAmount": 2300
     }
   ],
-  "xirr": 0
+  "xirr": 0,
+  "assetDistribution": [
+    {
+      "category": "Checking",
+      "amount": 2300,
+      "percentage": 100
+    }
+  ],
+  "currencyNetworths": []
 }

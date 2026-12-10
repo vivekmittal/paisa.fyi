@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func setupPriceServer(t *testing.T, sources ...config.Commodity) *gorm.DB {
 	}
 	t.Cleanup(func() { require.NoError(t, config.LoadConfig(original, "")) })
 	content, err := json.Marshal(map[string]interface{}{
-		"journal_path": "main.ledger", "db_path": "paisa.db", "default_currency": "INR",
+		"journal_path": "main.ledger", "db_path": filepath.Join(t.TempDir(), "paisa.db"), "default_currency": "INR",
 		"time_zone": "UTC", "commodities": sources,
 	})
 	require.NoError(t, err)

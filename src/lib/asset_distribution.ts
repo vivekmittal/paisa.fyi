@@ -132,4 +132,3 @@ export function renderAssetDistribution(
 
     return { legends, renderer };
 }
-
