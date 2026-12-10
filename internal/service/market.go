@@ -33,7 +33,17 @@ func loadPriceCache(db *gorm.DB) {
 	pcache.pricesTree = make(map[string]*btree.BTree)
 	pcache.postingPricesTree = make(map[string]*btree.BTree)
 
+	// Older syncs stored zero closes from Yahoo as prices.
+	yahoo := make(map[string]bool)
+	for _, c := range config.GetConfig().Commodities {
+		if c.Price.Provider == "com-yahoo" {
+			yahoo[c.Name] = true
+		}
+	}
 	for _, price := range prices {
+		if price.Value.IsZero() && yahoo[price.CommodityName] {
+			continue
+		}
 		if pcache.pricesTree[price.CommodityName] == nil {
 			pcache.pricesTree[price.CommodityName] = btree.New(2)
 		}
@@ -104,22 +114,15 @@ func ClearPriceCache() {
 func GetUnitPrice(db *gorm.DB, commodity string, date time.Time) price.Price {
 	pcache.Do(func() { loadPriceCache(db) })
 
-	pt := pcache.pricesTree[commodity]
-	if pt == nil {
-		log.Fatal("Price not found ", commodity)
+	for _, pt := range []*btree.BTree{pcache.pricesTree[commodity], pcache.postingPricesTree[commodity]} {
+		if pt != nil {
+			pc := utils.BTreeDescendFirstLessOrEqual(pt, price.Price{Date: date})
+			if !pc.Value.IsZero() {
+				return pc
+			}
+		}
 	}
-
-	pc := utils.BTreeDescendFirstLessOrEqual(pt, price.Price{Date: date})
-	if !pc.Value.Equal(decimal.Zero) {
-		return pc
-	}
-
-	pt = pcache.postingPricesTree[commodity]
-	if pt == nil {
-		log.Fatal("Price not found ", commodity)
-	}
-	return utils.BTreeDescendFirstLessOrEqual(pt, price.Price{Date: date})
-
+	return price.Price{}
 }
 
 func GetAllPrices(db *gorm.DB, commodity string) []price.Price {

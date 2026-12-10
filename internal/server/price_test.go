@@ -83,6 +83,25 @@ func TestPricePageIncludesCurrenciesWithoutPostings(t *testing.T) {
 	require.Equal(t, "0.005", prices["IDR"][0].Value.String(), "prefer the fetched price")
 }
 
+func TestYahooMissingCloseUsesLastAvailablePrice(t *testing.T) {
+	db := setupPriceServer(t, serverPriceSource("STOCK", "TICKER", "", config.Stock))
+	friday := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	monday := friday.AddDate(0, 0, 3)
+	for i, value := range []string{"125", "0", "140"} {
+		row := priceRecord("STOCK", config.Stock, value)
+		row.Date = []time.Time{friday, monday, monday.AddDate(0, 0, 2)}[i]
+		require.NoError(t, db.Create(row).Error)
+	}
+	for _, date := range []time.Time{friday.AddDate(0, 0, 1), monday, monday.AddDate(0, 0, 1)} {
+		got := service.GetUnitPrice(db, "STOCK", date)
+		require.Equal(t, "125", got.Value.String())
+		require.True(t, got.Date.Equal(friday))
+	}
+	prices := GetPrices(db)["prices"].(map[string][]price.Price)["STOCK"]
+	require.Len(t, prices, 2)
+	require.Equal(t, "140", prices[0].Value.String())
+}
+
 type syncRoundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f syncRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
