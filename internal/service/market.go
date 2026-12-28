@@ -33,7 +33,17 @@ func loadPriceCache(db *gorm.DB) {
 	pcache.pricesTree = make(map[string]*btree.BTree)
 	pcache.postingPricesTree = make(map[string]*btree.BTree)
 
+	// Older syncs stored zero closes from Yahoo as prices.
+	yahoo := make(map[string]bool)
+	for _, c := range config.GetConfig().Commodities {
+		if c.Price.Provider == "com-yahoo" {
+			yahoo[c.Name] = true
+		}
+	}
 	for _, price := range prices {
+		if price.Value.IsZero() && yahoo[price.CommodityName] {
+			continue
+		}
 		if pcache.pricesTree[price.CommodityName] == nil {
 			pcache.pricesTree[price.CommodityName] = btree.New(2)
 		}
@@ -47,15 +57,45 @@ func loadPriceCache(db *gorm.DB) {
 		log.Fatal(result.Error)
 	}
 
-	for commodityName, postings := range lo.GroupBy(postings, func(p posting.Posting) string { return p.Commodity }) {
-		if !utils.IsCurrency(postings[0].Commodity) {
-			result := db.Where("commodity_type = ? and commodity_name = ?", config.Unknown, commodityName).Find(&prices)
-			if result.Error != nil {
-				log.Fatal(result.Error)
-			}
+	// Collect unique non-currency commodities only
+	nonCurrencyCommodities := make(map[string]struct{})
+	for _, p := range postings {
+		if !utils.IsCurrency(p.Commodity) {
+			nonCurrencyCommodities[p.Commodity] = struct{}{}
+		}
+	}
 
+	// rates are needed for the networth currencies even when no posting uses
+	// the commodity
+	for _, nc := range config.GetConfig().NetworthCurrencies {
+		if !utils.IsCurrency(nc.Commodity) {
+			nonCurrencyCommodities[nc.Commodity] = struct{}{}
+		}
+	}
+
+	// Single query for all unknown commodity prices
+	if len(nonCurrencyCommodities) > 0 {
+		commodityNames := make([]string, 0, len(nonCurrencyCommodities))
+		for name := range nonCurrencyCommodities {
+			commodityNames = append(commodityNames, name)
+		}
+
+		var unknownPrices []price.Price
+		result = db.Where("commodity_type = ? AND commodity_name IN ?", config.Unknown, commodityNames).Find(&unknownPrices)
+		if result.Error != nil {
+			log.Fatal(result.Error)
+		}
+
+		// Group prices by commodity name
+		pricesByCommodity := make(map[string][]price.Price)
+		for _, price := range unknownPrices {
+			pricesByCommodity[price.CommodityName] = append(pricesByCommodity[price.CommodityName], price)
+		}
+
+		// Create trees for each non-currency commodity
+		for commodityName := range nonCurrencyCommodities {
 			postingPricesTree := btree.New(2)
-			for _, price := range prices {
+			for _, price := range pricesByCommodity[commodityName] {
 				postingPricesTree.ReplaceOrInsert(price)
 			}
 			pcache.postingPricesTree[commodityName] = postingPricesTree
@@ -74,22 +114,15 @@ func ClearPriceCache() {
 func GetUnitPrice(db *gorm.DB, commodity string, date time.Time) price.Price {
 	pcache.Do(func() { loadPriceCache(db) })
 
-	pt := pcache.pricesTree[commodity]
-	if pt == nil {
-		log.Fatal("Price not found ", commodity)
+	for _, pt := range []*btree.BTree{pcache.pricesTree[commodity], pcache.postingPricesTree[commodity]} {
+		if pt != nil {
+			pc := utils.BTreeDescendFirstLessOrEqual(pt, price.Price{Date: date})
+			if !pc.Value.IsZero() {
+				return pc
+			}
+		}
 	}
-
-	pc := utils.BTreeDescendFirstLessOrEqual(pt, price.Price{Date: date})
-	if !pc.Value.Equal(decimal.Zero) {
-		return pc
-	}
-
-	pt = pcache.postingPricesTree[commodity]
-	if pt == nil {
-		log.Fatal("Price not found ", commodity)
-	}
-	return utils.BTreeDescendFirstLessOrEqual(pt, price.Price{Date: date})
-
+	return price.Price{}
 }
 
 func GetAllPrices(db *gorm.DB, commodity string) []price.Price {
@@ -147,4 +180,16 @@ func PopulateMarketPrice(db *gorm.DB, ps []posting.Posting) []posting.Posting {
 		p.MarketAmount = GetMarketPrice(db, p, date)
 		return p
 	})
+}
+
+// CurrencyRates returns the prices of the commodity (in the default currency)
+// sorted by date ascending. It is empty when no price is available.
+func CurrencyRates(db *gorm.DB, commodity string) []price.Price {
+	pcache.Do(func() { loadPriceCache(db) })
+
+	if pcache.pricesTree[commodity] == nil || pcache.postingPricesTree[commodity] == nil {
+		return []price.Price{}
+	}
+
+	return lo.Reverse(GetAllPrices(db, commodity))
 }

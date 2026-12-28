@@ -122,32 +122,40 @@ type Response struct {
 }
 
 func GetHistory(ticker string, commodityName string) ([]*price.Price, error) {
+	prices, _, err := GetHistoryWithCurrency(ticker, commodityName)
+	return prices, err
+}
+
+func GetHistoryWithCurrency(ticker string, commodityName string) ([]*price.Price, string, error) {
 	log.Info("Fetching stock price history from Yahoo")
 	response, err := getTicker(ticker)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	if len(response.Chart.Result) == 0 {
-		return nil, fmt.Errorf("Yahoo Finance %s: no price history", ticker)
+		return nil, "", fmt.Errorf("Yahoo Finance %s: no price history", ticker)
 	}
 	result := response.Chart.Result[0]
 	if len(result.Indicators.Quote) == 0 || len(result.Timestamp) == 0 {
-		return nil, fmt.Errorf("Yahoo Finance %s: no price history", ticker)
+		return nil, "", fmt.Errorf("Yahoo Finance %s: no price history", ticker)
 	}
 
 	var prices []*price.Price
 	for i, timestamp := range result.Timestamp {
 		date := time.Unix(timestamp, 0)
 		value := result.Indicators.Quote[0].Close[i]
+		if value == 0 {
+			continue
+		}
 		price := price.Price{Date: date, CommodityType: config.Stock, CommodityID: ticker, CommodityName: commodityName, Value: decimal.NewFromFloat(value)}
 		prices = append(prices, &price)
 	}
-	return prices, nil
+	return prices, result.Meta.Currency, nil
 }
 
 func getTicker(ticker string) (*Response, error) {
-	url := fmt.Sprintf("https://query2.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=50y", ticker)
+	url := fmt.Sprintf("https://query2.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=10y", ticker)
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, err

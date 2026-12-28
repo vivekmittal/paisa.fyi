@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,13 +56,20 @@ func configurePriceSync(t *testing.T, currency string, sources ...config.Commodi
 }
 
 type priceTransport struct {
-	responses map[string]string
-	requests  []string
+	beforeRequest func(string)
+	mu            sync.Mutex
+	responses     map[string]string
+	requests      []string
 }
 
 func (p *priceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	code := strings.TrimPrefix(req.URL.Path, "/v8/finance/chart/")
+	if p.beforeRequest != nil {
+		p.beforeRequest(code)
+	}
+	p.mu.Lock()
 	p.requests = append(p.requests, code)
+	p.mu.Unlock()
 	body, exists := p.responses[code]
 	if !exists {
 		return nil, fmt.Errorf("price unavailable: %s", code)
@@ -79,7 +87,7 @@ func mockPriceRequests(t *testing.T, responses map[string]string) *priceTranspor
 }
 
 func chart(timestamps, closes string) string {
-	return fmt.Sprintf(`{"chart":{"result":[{"timestamp":%s,"meta":{"currency":"IGNORED"},"indicators":{"quote":[{"close":%s}]}}]}}`, timestamps, closes)
+	return fmt.Sprintf(`{"chart":{"result":[{"timestamp":%s,"meta":{"currency":"INR"},"indicators":{"quote":[{"close":%s}]}}]}}`, timestamps, closes)
 }
 
 func priceValues(prices []*price.Price) []string {
@@ -165,7 +173,7 @@ func TestSyncCommoditiesSharedDependenciesAndRefresh(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, warnings, 1)
 	require.Contains(t, warnings[0], "APPLE: skipped 1")
-	require.Equal(t, []string{"USDINR=X", "AAPL", "MSFT", "EURUSD=X", "EURO"}, fetches.requests)
+	require.ElementsMatch(t, []string{"USDINR=X", "AAPL", "MSFT", "EURUSD=X", "EURO"}, fetches.requests)
 	require.Equal(t, []string{"160", "270"}, storedValues(t, db, "APPLE"))
 	require.Equal(t, []string{"320"}, storedValues(t, db, "OTHER"))
 	require.Equal(t, []string{"800"}, storedValues(t, db, "EURO_STOCK"))
@@ -219,7 +227,7 @@ func TestSyncCommoditiesFailedDependency(t *testing.T) {
 
 			_, err := SyncCommodities(db)
 			require.ErrorContains(t, err, "Skipped price for APPLE")
-			require.Equal(t, []string{"USDINR=X", "LOCAL"}, fetches.requests)
+			require.ElementsMatch(t, []string{"USDINR=X", "LOCAL"}, fetches.requests)
 			require.Empty(t, storedValues(t, db, "APPLE"))
 			require.Equal(t, []string{"10"}, storedValues(t, db, "LOCAL"))
 			require.Equal(t, []string{"999"}, storedValues(t, db, "USD"), "never use stale rates after a failed fetch")
@@ -234,7 +242,7 @@ func TestSyncCommoditiesIndianProviders(t *testing.T) {
 	configurePriceSync(t, "USD", fund, nps, metal, yahooSource("INR", "INRUSD=X", "", config.Currency))
 	db := syncTestDB(t)
 	fetches := mockPriceRequests(t, map[string]string{
-		"INRUSD=X":                       chart("[1703980800]", "[0.012]"),
+		"INRUSD=X":                       strings.Replace(chart("[1703980800]", "[0.012]"), "INR", "USD", 1),
 		"/mf/120716":                     `{"data":[{"date":"01-01-2024","nav":"100"}]}`,
 		"/api/schemes/SM008001/nav.json": `{"data":[{"date":"2024-01-01","nav":200}]}`,
 		"/api/metal/gold-999/price.json": `{"data":[{"date":"2024-01-01","close":60000}]}`,
@@ -257,4 +265,45 @@ func TestSyncCommoditiesValidatesBeforeFetching(t *testing.T) {
 	_, err := SyncCommodities(nil)
 	require.ErrorContains(t, err, "MISSING has no configured price source")
 	require.Empty(t, fetches.requests)
+}
+
+func TestParallelYahooFXRefresh(t *testing.T) {
+	configurePriceSync(t, "INR",
+		yahooSource("SGOV", "SGOV", "", config.Stock),
+		yahooSource("OTHER", "OTHER", "", config.Stock))
+	db := syncTestDB(t)
+	usdChart := strings.Replace(chart("[200,400]", "[100.49,101]"), "INR", "USD", 1)
+	responses := map[string]string{
+		"SGOV": usdChart, "OTHER": usdChart,
+		"USDINR=X": chart("[100,300]", "[94,95]"),
+	}
+	transport := mockPriceRequests(t, responses)
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	transport.beforeRequest = func(code string) {
+		if code != "USDINR=X" {
+			started <- struct{}{}
+			<-release
+		}
+	}
+	done := make(chan error, 1)
+	go func() { _, err := SyncCommodities(db); done <- err }()
+	for range 2 {
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			close(release)
+			<-done
+			t.Fatal("independent tickers did not fetch concurrently")
+		}
+	}
+	close(release)
+	require.NoError(t, <-done)
+	require.ElementsMatch(t, []string{"SGOV", "OTHER", "USDINR=X"}, transport.requests)
+	require.Equal(t, []string{"9446.06", "9595"}, storedValues(t, db, "SGOV"))
+	transport.beforeRequest = nil
+	delete(responses, "USDINR=X")
+	_, err := SyncCommodities(db)
+	require.ErrorContains(t, err, "USDINR=X")
+	require.Equal(t, []string{"9446.06", "9595"}, storedValues(t, db, "SGOV"), "preserve converted prices if FX refresh fails")
 }

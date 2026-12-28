@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 
+	"github.com/ananthakumaran/paisa/internal/cache"
 	"github.com/ananthakumaran/paisa/internal/model"
 	"github.com/ananthakumaran/paisa/internal/utils"
 	"github.com/spf13/cobra"
@@ -20,6 +21,9 @@ var updateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+
+		// Earlier sync stages can commit even if a later stage fails.
+		defer cache.MarkSynced()
 
 		syncAll := !updateJournal && !updateCommodities && !updatePortfolios
 

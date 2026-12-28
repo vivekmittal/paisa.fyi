@@ -88,11 +88,7 @@ func computeBudet(db *gorm.DB, forecastPostings, expensesPostings []posting.Post
 				}
 
 				budget := buildBudget(date, account, balance[account], fs, es, date.Before(currentMonth))
-				if budget.Available.IsPositive() {
-					balance[account] = budget.Available
-				} else {
-					balance[account] = decimal.Zero
-				}
+				balance[account] = budget.Available
 
 				accountBudgets = append(accountBudgets, budget)
 			}
@@ -113,13 +109,13 @@ func computeBudet(db *gorm.DB, forecastPostings, expensesPostings []posting.Post
 					return decimal.Zero
 				})
 
-			rollover := utils.SumBy(
+			reservedLastMonth := utils.SumBy(
 				accountBudgets, func(budget AccountBudget) decimal.Decimal {
-					return budget.Rollover
+					return decimal.Max(budget.Rollover, decimal.Zero)
 				})
 
-			// Rollover was already reserved in the previous month.
-			availableForBudgeting = availableForBudgeting.Sub(availableThisMonth.Sub(rollover))
+			// Only positive balances were reserved in the previous month.
+			availableForBudgeting = availableForBudgeting.Sub(availableThisMonth.Sub(reservedLastMonth))
 			endOfMonthBalance := availableForBudgeting
 
 			budgetsByMonth[month] = Budget{

@@ -170,11 +170,15 @@
             class="input"
             type="text"
             bind:value={commodity}
-            placeholder={defaultCurrency}
+            placeholder={selectedProvider.code === "com-yahoo" ? "From Yahoo Finance" : defaultCurrency}
           />
         </div>
         <p class="help">
-          Commodity in which the fetched price is quoted. Defaults to {defaultCurrency} when empty.
+          {#if selectedProvider.code === "com-yahoo"}
+            Leave empty to use Yahoo's quote currency and historical exchange rates.
+          {:else}
+            Commodity in which the fetched price is quoted. Defaults to {defaultCurrency} when empty.
+          {/if}
         </p>
       </div>
     {/if}
@@ -188,7 +192,7 @@
           dispatch("select", {
             code: code,
             provider: selectedProvider.code,
-            commodity: commodity === defaultCurrency ? "" : commodity
+            commodity
           });
           reset();
           close(e);

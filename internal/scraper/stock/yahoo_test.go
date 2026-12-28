@@ -83,12 +83,10 @@ func TestGetHistoryReturnsUnconvertedPrices(t *testing.T) {
 
 			prices, err := GetHistory("STOCK", "Stock")
 			require.NoError(t, err)
-			require.Len(t, prices, 2)
-			assert.Equal(t, int64(200), prices[0].Date.Unix())
-			assert.True(t, prices[0].Value.IsZero())
-			assert.Equal(t, int64(400), prices[1].Date.Unix())
-			assert.Equal(t, float64(20), prices[1].Value.InexactFloat64())
-			assert.Equal(t, "Stock", prices[1].CommodityName)
+			require.Len(t, prices, 1)
+			assert.Equal(t, int64(400), prices[0].Date.Unix())
+			assert.Equal(t, float64(20), prices[0].Value.InexactFloat64())
+			assert.Equal(t, "Stock", prices[0].CommodityName)
 			assert.Equal(t, 1, requests)
 		})
 	}

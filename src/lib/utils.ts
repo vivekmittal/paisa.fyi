@@ -141,11 +141,21 @@ export interface Gain {
   postings: Posting[];
 }
 
+export interface CurrencyAccountGain {
+  name: string;
+  symbol: string;
+  commodity: string;
+  networthTimeline: Networth[];
+  xirr: number;
+  postings: Posting[];
+}
+
 export interface AccountGain {
   account: string;
   networthTimeline: Networth[];
   xirr: number;
   postings: Posting[];
+  currencies: CurrencyAccountGain[];
 }
 
 export interface InterestOverview {
@@ -178,6 +188,12 @@ export interface AssetBreakdown {
   xirr: number;
   gainAmount: number;
   absoluteReturn: number;
+}
+
+export interface AssetDistribution {
+  category: string;
+  amount: number;
+  percentage: number;
 }
 
 export interface LiabilityBreakdown {
@@ -576,7 +592,14 @@ export function ajax(
   route: "/api/transaction/balanced"
 ): Promise<{ balancedPostings: BalancedPosting[] }>;
 export function ajax(route: "/api/networth"): Promise<{
+  assetDistribution: AssetDistribution[];
   networthTimeline: Networth[];
+  currencyNetworths: {
+    name: string;
+    symbol: string;
+    commodity: string;
+    networthTimeline: Networth[];
+  }[];
   xirr: number;
 }>;
 export function ajax(route: "/api/gain"): Promise<{
@@ -880,7 +903,11 @@ function unicodeMinus(value: string) {
   return value.replace(/^-/, "\u2212");
 }
 
-export function formatCurrency(value: number, precision: number = null) {
+export function formatCurrency(
+  value: number,
+  precision: number = null,
+  locale: string = USER_CONFIG.locale
+) {
   value = normalize(value);
 
   if (precision == null) {
@@ -888,7 +915,7 @@ export function formatCurrency(value: number, precision: number = null) {
   }
 
   return unicodeMinus(
-    value.toLocaleString(USER_CONFIG.locale, {
+    value.toLocaleString(locale, {
       minimumFractionDigits: precision,
       maximumFractionDigits: precision
     })
@@ -899,7 +926,15 @@ export function formatCurrencyCrude(value: number) {
   return formatCurrencyCrudeWithPrecision(value, -1);
 }
 
-export function formatCurrencyCrudeWithPrecision(value: number, precision: number) {
+export function formatCurrencyCrudeWithLocale(value: number, locale: string) {
+  return formatCurrencyCrudeWithPrecision(value, -1, locale);
+}
+
+export function formatCurrencyCrudeWithPrecision(
+  value: number,
+  precision: number,
+  locale: string = USER_CONFIG.locale
+) {
   value = normalize(value);
 
   const options: Intl.NumberFormatOptions = {
@@ -913,7 +948,7 @@ export function formatCurrencyCrudeWithPrecision(value: number, precision: numbe
     options.minimumFractionDigits = precision;
   }
 
-  return unicodeMinus(value.toLocaleString(USER_CONFIG.locale, options));
+  return unicodeMinus(value.toLocaleString(locale, options));
 }
 
 export function formatFloat(value: number, precision = 2) {
@@ -1130,6 +1165,17 @@ export function tooltip(
 
 export function isMobile() {
   return window.innerWidth < 769;
+}
+
+// Width available to children: clientWidth includes the element's own padding,
+// so charts that size themselves to it overflow by that padding.
+export function contentWidth(element: HTMLElement) {
+  const style = getComputedStyle(element);
+  return (
+    element.clientWidth -
+    (parseFloat(style.paddingLeft) || 0) -
+    (parseFloat(style.paddingRight) || 0)
+  );
 }
 
 export function rem(value: number) {

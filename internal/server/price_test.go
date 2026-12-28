@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func setupPriceServer(t *testing.T, sources ...config.Commodity) *gorm.DB {
 	}
 	t.Cleanup(func() { require.NoError(t, config.LoadConfig(original, "")) })
 	content, err := json.Marshal(map[string]interface{}{
-		"journal_path": "main.ledger", "db_path": "paisa.db", "default_currency": "INR",
+		"journal_path": "main.ledger", "db_path": filepath.Join(t.TempDir(), "paisa.db"), "default_currency": "INR",
 		"time_zone": "UTC", "commodities": sources,
 	})
 	require.NoError(t, err)
@@ -82,6 +83,25 @@ func TestPricePageIncludesCurrenciesWithoutPostings(t *testing.T) {
 	require.Equal(t, "0.005", prices["IDR"][0].Value.String(), "prefer the fetched price")
 }
 
+func TestYahooMissingCloseUsesLastAvailablePrice(t *testing.T) {
+	db := setupPriceServer(t, serverPriceSource("STOCK", "TICKER", "", config.Stock))
+	friday := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	monday := friday.AddDate(0, 0, 3)
+	for i, value := range []string{"125", "0", "140"} {
+		row := priceRecord("STOCK", config.Stock, value)
+		row.Date = []time.Time{friday, monday, monday.AddDate(0, 0, 2)}[i]
+		require.NoError(t, db.Create(row).Error)
+	}
+	for _, date := range []time.Time{friday.AddDate(0, 0, 1), monday, monday.AddDate(0, 0, 1)} {
+		got := service.GetUnitPrice(db, "STOCK", date)
+		require.Equal(t, "125", got.Value.String())
+		require.True(t, got.Date.Equal(friday))
+	}
+	prices := GetPrices(db)["prices"].(map[string][]price.Price)["STOCK"]
+	require.Len(t, prices, 2)
+	require.Equal(t, "140", prices[0].Value.String())
+}
+
 type syncRoundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f syncRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -102,9 +122,9 @@ func TestSyncWarningsAndCacheInvalidation(t *testing.T) {
 			old := priceRecord("APPLE", config.Stock, "10")
 			require.NoError(t, db.Create(old).Error)
 			responses := map[string]string{
-				"/v8/finance/chart/USDINR=X": `{"chart":{"result":[{"timestamp":[100],"indicators":{"quote":[{"close":[80]}]}}]}}`,
+				"/v8/finance/chart/USDINR=X": `{"chart":{"result":[{"timestamp":[100],"meta":{"currency":"INR"},"indicators":{"quote":[{"close":[80]}]}}]}}`,
 				"/v8/finance/chart/AAPL":     `{"chart":{"result":[{"timestamp":[50,200],"indicators":{"quote":[{"close":[1,2]}]}}]}}`,
-				"/v8/finance/chart/LOCAL":    `{"chart":{"result":[{"timestamp":[100],"indicators":{"quote":[{"close":[10]}]}}]}}`,
+				"/v8/finance/chart/LOCAL":    `{"chart":{"result":[{"timestamp":[100],"meta":{"currency":"INR"},"indicators":{"quote":[{"close":[10]}]}}]}}`,
 				"/api/cii/v2.json":           `{"data":[]}`,
 			}
 			delete(responses, unavailable)

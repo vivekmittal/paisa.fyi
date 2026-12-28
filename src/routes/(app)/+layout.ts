@@ -3,7 +3,8 @@ export const trailingSlash = "never";
 import type { LayoutLoad } from "./$types";
 import { ajax, configUpdated, setNow } from "$lib/utils";
 
-export const load = (async () => {
+export const load = (async ({ depends }) => {
+  depends("paisa:configuration");
   const { config, now } = await ajax("/api/config");
   if (now) {
     setNow(now);

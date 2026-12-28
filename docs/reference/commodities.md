@@ -52,7 +52,9 @@ Suppose you track your finances in INR and own Apple shares. Yahoo gives
 you Apple's price in USD, such as 200 USD per share. To show its value in
 INR, Paisa also needs the USD-to-INR exchange rate.
 
-In Apple's price settings, enter **USD** in **Quote commodity**. Then add a
+For Yahoo, leave **Quote commodity** empty to use the currency reported by Yahoo. Paisa converts each close using the latest exchange rate available at the time of that close.
+
+To choose the exchange-rate source yourself, enter **USD** in **Quote commodity**. Then add a
 USD commodity with Yahoo's `USDINR=X` as its price source:
 
 ```yaml

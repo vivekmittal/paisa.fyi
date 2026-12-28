@@ -1,8 +1,10 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ananthakumaran/paisa/internal/config"
 	"github.com/ananthakumaran/paisa/internal/ledger"
@@ -14,7 +16,6 @@ import (
 	"github.com/ananthakumaran/paisa/internal/model/portfolio"
 	"github.com/ananthakumaran/paisa/internal/model/posting"
 	"github.com/ananthakumaran/paisa/internal/model/price"
-	"github.com/ananthakumaran/paisa/internal/scraper"
 	"github.com/ananthakumaran/paisa/internal/scraper/india"
 	"github.com/ananthakumaran/paisa/internal/scraper/mutualfund"
 	log "github.com/sirupsen/logrus"
@@ -27,7 +28,6 @@ func AutoMigrate(db *gorm.DB) {
 	db.AutoMigrate(&posting.Posting{})
 	db.AutoMigrate(&price.Price{})
 	db.AutoMigrate(&portfolio.Portfolio{})
-	db.AutoMigrate(&price.Price{})
 	db.AutoMigrate(&cii.CII{})
 	db.AutoMigrate(&cache.Cache{})
 }
@@ -76,67 +76,66 @@ func SyncCommodities(db *gorm.DB) ([]string, error) {
 	AutoMigrate(db)
 	log.Info("Fetching commodities price history")
 
+	// The configuration is topologically ordered. Sources at the same depth
+	// can fetch together after their quote currencies have committed.
+	depths := make(map[string]int)
+	var levels [][]config.Commodity
 	dependencies := make(map[string]bool)
-	for _, commodity := range commodities {
-		quote := commodity.Price.QuoteCommodity(conf.DefaultCurrency)
-		if quote != conf.DefaultCurrency {
+	for _, c := range commodities {
+		depth := 0
+		if quote := c.Price.QuoteCommodity(conf.DefaultCurrency); quote != conf.DefaultCurrency {
+			depth = depths[quote] + 1
 			dependencies[quote] = true
 		}
+		depths[c.Name] = depth
+		if depth == len(levels) {
+			levels = append(levels, nil)
+		}
+		levels[depth] = append(levels[depth], c)
 	}
-	histories := make(map[string]priceHistory)
 
-	var errors []error
+	refresh := priceRefresh{currency: conf.DefaultCurrency, histories: make(map[string]priceHistory)}
 	var warnings []string
-	for _, commodity := range commodities {
-		name := commodity.Name
-		quote := commodity.Price.QuoteCommodity(conf.DefaultCurrency)
-		exchange, available := histories[quote]
-		if quote != conf.DefaultCurrency && !available {
-			err := fmt.Errorf("Skipped price for %s: quote commodity %s did not update successfully", name, quote)
-			log.Error(err)
-			errors = append(errors, err)
-			continue
-		}
-
-		log.Info("Fetching commodity ", name)
-		provider := scraper.GetProviderByCode(commodity.Price.Provider)
-		raw, err := provider.GetPrices(commodity.Price.Code, name)
+	var failures []error
+	var fetchTime, storeTime time.Duration
+	for _, level := range levels {
+		start := time.Now()
+		results := refresh.fetchLevel(level)
+		fetchTime += time.Since(start)
+		start = time.Now()
+		err := db.Transaction(func(tx *gorm.DB) error {
+			for i, result := range results {
+				c := level[i]
+				if result.gap.Count > 0 {
+					warning := fmt.Sprintf("%s: %s", c.Name, result.gap)
+					warnings = append(warnings, warning)
+					log.Warn(warning)
+				}
+				err := result.err
+				if err == nil {
+					// The nested transaction rolls back just this source on failure.
+					err = price.UpsertAllByTypeAndName(tx, c.Type, c.Name, result.prices)
+				}
+				if err != nil {
+					failure := fmt.Errorf("%s: %w", c.Name, err)
+					failures = append(failures, failure)
+					log.Error(failure)
+					continue
+				}
+				if dependencies[c.Name] {
+					refresh.histories[c.Name] = newPriceHistory(result.prices)
+				}
+			}
+			return nil
+		})
+		storeTime += time.Since(start)
 		if err != nil {
-			log.Error(err)
-			errors = append(errors, fmt.Errorf("Failed to fetch price for %s: %w", name, err))
-			continue
-		}
-
-		prices, gap, err := normalizeCommodityPrices(commodity, raw, exchange, conf.DefaultCurrency)
-		if err != nil {
-			log.Error(err)
-			errors = append(errors, fmt.Errorf("Failed to convert price for %s: %w", name, err))
-			continue
-		}
-		if gap.Count > 0 {
-			warning := fmt.Sprintf("%s: %s", name, gap)
-			warnings = append(warnings, warning)
-			log.Warn(warning)
-		}
-
-		if err := price.UpsertAllByTypeAndName(db, commodity.Type, name, prices); err != nil {
-			log.Error(err)
-			errors = append(errors, fmt.Errorf("Failed to store price for %s: %w", name, err))
-			continue
-		}
-		if dependencies[name] {
-			histories[name] = newPriceHistory(prices)
+			failures = append(failures, err)
+			break
 		}
 	}
-
-	if len(errors) > 0 {
-		var message string
-		for _, error := range errors {
-			message += error.Error() + "\n"
-		}
-		return warnings, fmt.Errorf("%s", strings.Trim(message, "\n"))
-	}
-	return warnings, nil
+	log.Infof("Commodity refresh: fetch and normalize %s, database %s", fetchTime, storeTime)
+	return warnings, errors.Join(failures...)
 }
 
 func SyncCII(db *gorm.DB) error {
